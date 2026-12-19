@@ -1,0 +1,4 @@
+data/retail.db
+__pycache__/
+~$*.xlsx
+.ipynb_checkpoints/
