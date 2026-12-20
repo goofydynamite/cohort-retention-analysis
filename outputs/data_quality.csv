@@ -1,0 +1,6 @@
+rule,lines,pct_of_lines
+1 no customer id,243007,22.8
+2 cancellation,18744,1.8
+4 price <= 0,71,0.0
+5 non-product code,2915,0.3
+6 kept,802634,75.2
