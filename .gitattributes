@@ -1,0 +1,6 @@
+# show SQL in GitHub's language stats
+*.sql linguist-detectable=true
+*.sql linguist-language=SQL
+
+# query results are generated, not code
+outputs/*.csv linguist-generated=true
