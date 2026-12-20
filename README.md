@@ -36,6 +36,8 @@ sql/
   05_cohort_drivers.sql        why: season, first order size, country, the early-2010 check
 src/
   run_sql.py                   loads the data into SQLite and runs every query, results to outputs/
+  build_excel.py               builds excel/cohort_retention.xlsx from outputs/
+  excel_recalc.ps1             opens the workbook in Excel, calculates the formulas, exports the charts as PNGs
 ```
 
 SQLite has no `DATE_TRUNC`, so the cohort month is `strftime('%Y-%m', first_order_date)`. In PostgreSQL that line would be `DATE_TRUNC('month', first_order_date)`.
@@ -58,3 +60,17 @@ Jan 2010 to Aug 2011 cohorts, 4,273 customers:
 | ever (by Dec 2011) | 71.9% |
 
 Best at 90 days were the summer cohorts (Jul 2011 50.5%, Aug 2010 49.7%, Aug 2011 48.6%). Worst were Dec 2010 (15.8%) and Nov 2010 (30.1%). Jan 2010 comes out top at 52.4%, but I think that is existing customers who skipped December 2009 being counted as new.
+
+## Excel workbook
+
+`excel/cohort_retention.xlsx` has five sheets:
+
+- Dashboard: a summary block (new customers and 30, 60 and 90 day retention, all formulas) and four charts: retention by cohort, by month of first purchase, by first order size, and existing customers buying each month.
+- Cohorts: the heatmap. Cohorts down the side, months 0 to 12 across, a White - Blue colour scale on months 1 to 12 (month 0 is always 100% and would wash out the rest), and an average row built with `SUMPRODUCT` so each month only averages the cohorts that have reached it. Dec 2009 is shown but not in the average.
+- 30-60-90: retention within 30, 60 and 90 days per cohort, a colour scale on each column, rank, and a red-to-green column for points above or below average.
+- Drivers: 90-day retention by month of first purchase (2010 against 2011), by first order size and by country, a cohort profile table, and existing customers buying per month.
+- Data: the long-format grid as an Excel table, for filtering or pivoting.
+
+The chart pictures in `reports/figures/` are exported from the Dashboard sheet, and the heatmap picture is a copy of the Cohorts sheet.
+
+![Monthly cohort heatmap](reports/figures/01_cohort_heatmap.png)
