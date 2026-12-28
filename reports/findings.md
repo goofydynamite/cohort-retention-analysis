@@ -44,7 +44,7 @@ What I'd test to confirm it: whether summer customers' second orders are mostly 
 
 - Dec 2010: 15.8%, only 12 of 76 customers. Their 90 days fall in January to March, the shop's quietest months.
 - Nov 2010: 30.1%. These customers often buy again quickly (22.1% within 30 days, mostly a December top-up) and then stop. Many come back a year later: 25.2% of the Nov 2010 cohort bought in Nov 2011, their best month since joining. They buy for Christmas and that's it.
-- Feb 2011 (32.0%) and May 2010 (33.7%) are also below average, but the gap is smaller and the cohorts are small.
+- Feb 2011 (32.0%, 125 customers) and May 2010 (33.7%, 255 customers) are also below average, but by less, and the same months in the other year didn't dip (Feb 2010 47.7%, May 2011 39.6%), so I read these as noise rather than a pattern.
 
 A note on noise: from 2011 most cohorts have about 100 customers, so a single month can move by around 5 points either way by chance. That's why I trust patterns that repeat across both years (summer high, Nov and Dec low) more than any single month.
 

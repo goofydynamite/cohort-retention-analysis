@@ -8,6 +8,18 @@ Short answer: 40.7% of new customers buy again within 90 days, and 72% buy again
 
 The full write-up is in [reports/findings.md](reports/findings.md).
 
+Tools: SQL (SQLite, window functions), Python (pandas, openpyxl) to run the queries and build the workbook, Excel for the heatmap and dashboard.
+
+| | |
+|---|---|
+| Raw invoice lines | 1,067,371 |
+| Clean lines / orders / customers | 776,579 / 36,594 / 5,852 |
+| Cohorts compared (Jan 2010 to Aug 2011) | 20 cohorts, 4,273 customers |
+| Back within 90 days | 40.7% |
+| Best cohort I trust / worst cohort | Jul 2011 50.5% / Dec 2010 15.8% |
+
+Contents: [Data](#data) · [Every step](#every-step-start-to-finish) · [How it is built](#how-it-is-built) · [Checks](#checks) · [Results](#results)
+
 ![Monthly cohort heatmap](reports/figures/01_cohort_heatmap.png)
 
 ## Data
@@ -16,15 +28,17 @@ The full write-up is in [reports/findings.md](reports/findings.md).
 
 Cleaning, all done in [sql/00_clean.sql](sql/00_clean.sql):
 
-| Removed | Lines | Why |
-|---|---|---|
-| no customer ID | 243,007 | can't follow a person over time |
-| cancellations (invoice starts with C) | 18,744 | not a purchase |
-| non-product codes | 2,915 | postage, carriage, manual entries, bank charges, Amazon fees, test lines, gift vouchers |
-| price 0 or less | 71 | free samples and adjustments |
-| exact duplicate lines | 26,055 | same line keyed in twice |
+| Rule, in order | Lines removed | % of raw | Why |
+|---|---|---|---|
+| 1. no customer ID | 243,007 | 22.8% | can't follow a person over time |
+| 2. cancellations (invoice starts with C) | 18,744 | 1.8% | not a purchase |
+| 3. quantity 0 or less | 0 | 0.0% | all returns were already caught by rule 2 |
+| 4. price 0 or less | 71 | 0.0% | free samples and adjustments |
+| 5. non-product codes | 2,915 | 0.3% | postage, carriage, manual entries, bank charges, Amazon fees, test lines, gift vouchers |
+| 6. exact duplicate lines | 26,055 | 2.4% | same line keyed in twice |
+| kept | 776,579 | 72.8% | |
 
-That leaves 776,579 lines, grouped into 36,594 orders from 5,852 customers.
+Each line is counted under the first rule it breaks, so the rows add up to the 1,067,371 raw lines. The 776,579 clean lines group into 36,594 orders from 5,852 customers.
 
 Two things about this data change the results if you miss them:
 
@@ -47,7 +61,7 @@ Two things about this data change the results if you miss them:
 
 ### 3. Cleaning ([sql/00_clean.sql](sql/00_clean.sql))
 
-7. Checked the rules below in order and counted how many lines each one removes. The counts are saved to `outputs/data_quality.csv`.
+7. Checked the rules below in order and counted how many lines each one removes, including the duplicates and the lines kept. The counts are saved to `outputs/data_quality.csv` and add up to the raw total.
 8. Removed lines with no customer ID (243,007 lines, 22.8%).
 9. Removed cancellations, invoices starting with "C" (18,744 lines, 1.8%). Once lines without a customer ID are gone, every line with a negative quantity is on a cancellation invoice, so returns go here too.
 10. Removed lines with a price of 0 or less (71 lines).
@@ -138,6 +152,7 @@ Whole file:
 ## How it is built
 
 ```
+data/raw/online_retail_ii.csv.gz  the raw data, both Excel sheets stacked (15 MB)
 sql/
   00_clean.sql                 data quality counts, clean invoice lines, one row per invoice
   01_first_purchase.sql        Day 1: first purchase date per customer (GROUP BY, then checked with MIN() OVER)
@@ -150,7 +165,10 @@ src/
   run_sql.py                   loads the data into SQLite and runs every query, results to outputs/
   build_excel.py               builds excel/cohort_retention.xlsx from outputs/
   excel_recalc.ps1             opens the workbook in Excel, calculates the formulas, exports the charts as PNGs
-run_all.py                     runs run_sql.py, build_excel.py and excel_recalc.ps1 (about 30 seconds)
+run_all.py                     runs run_sql.py, build_excel.py and excel_recalc.ps1 (under a minute)
+outputs/                       one CSV per query (18 files)
+excel/cohort_retention.xlsx    the workbook
+reports/                       findings, interview notes, chart pictures
 ```
 
 To rebuild everything:
@@ -163,7 +181,26 @@ Needs Python with pandas and openpyxl. SQLite comes with Python. The last step n
 
 ### The SQL
 
-Every CTE has a comment saying what it does. The window functions used:
+Every CTE has a comment saying what it does. This is the core of the 30/60/90 day view, from [sql/03_retention_30_60_90.sql](sql/03_retention_30_60_90.sql). `LEAD()` looks one row ahead in each customer's own timeline to find their next purchase day:
+
+```sql
+WITH purchase_days AS (
+    -- one row per customer per day they bought something
+    SELECT DISTINCT customer_id, cohort_month, first_order_date, order_date
+    FROM   order_activity
+), with_next AS (
+    SELECT  customer_id, cohort_month, first_order_date, order_date,
+            LEAD(order_date) OVER (PARTITION BY customer_id ORDER BY order_date) AS next_order_date,
+            ROW_NUMBER()     OVER (PARTITION BY customer_id ORDER BY order_date) AS day_seq
+    FROM    purchase_days
+)
+SELECT  customer_id, cohort_month, first_order_date, next_order_date,
+        CAST(julianday(next_order_date) - julianday(first_order_date) AS INTEGER) AS days_to_return
+FROM    with_next
+WHERE   day_seq = 1;   -- keep the first purchase day; days_to_return is NULL if they never came back
+```
+
+The window functions used across the project:
 
 | Function | Where | What for |
 |---|---|---|
@@ -192,6 +229,16 @@ Recent cohorts have had less time to come back, so they would look worse for no 
 - Drivers: 90-day retention by month of first purchase (2010 against 2011), by first order size and by country, a cohort profile table, and returning customers per calendar month.
 - Data: the long-format grid as an Excel table, for filtering or pivoting.
 
+## Checks
+
+Things I checked so the numbers can be trusted:
+
+- The cleaning counts in `outputs/data_quality.csv` add up to the 1,067,371 raw lines, and the "kept" count matches the clean line count in `outputs/clean_summary.csv`.
+- First purchase date found two ways (`GROUP BY` and `MIN() OVER`): 0 customers differ (`outputs/first_purchase_window_check.csv`).
+- `src/prepare_raw.py` rebuilds `data/raw/online_retail_ii.csv.gz` from the UCI download byte for byte.
+- The Excel formulas give the same figures as the SQL: month 1 average 21.0%, month 12 average 18.4%, 90-day retention 40.7%.
+- Jan and Feb 2010 retain much better than Jan and Feb 2011 (52.4% and 47.7% against 40.3% and 32.0%), while Mar and Apr are within 2 points across the two years. That is why I flag Jan and Feb 2010 as partly existing customers (`outputs/early_2010_check.csv`).
+
 ## Results
 
 ![Retention at 30, 60 and 90 days](reports/figures/02_retention_30_60_90.png)
@@ -215,6 +262,14 @@ Jan 2010 to Aug 2011 cohorts, 4,273 customers:
 ![90-day retention by first order size](reports/figures/04_retention_by_order_size.png)
 
 ![Existing customers buying each month](reports/figures/05_buying_season.png)
+
+Monthly grid, average share of a cohort buying in each month after joining (new-customer cohorts that have reached that month, weighted by size):
+
+| Month | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Active | 21.0% | 21.5% | 21.1% | 19.4% | 18.6% | 18.4% | 18.6% | 16.4% | 15.0% | 13.5% | 14.0% | 18.4% |
+
+About a fifth of a cohort buys in each of the first three months. It drifts down to 13.5% by month 10, then jumps back to 18.4% at month 12, when the same time of year comes round again.
 
 - The same calendar months come out high (summer) and low (Nov to Dec) in both years.
 - First order over £450: 49.5% came back within 90 days. Under £167: 30.0%.

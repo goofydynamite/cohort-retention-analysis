@@ -24,6 +24,18 @@ The worst was Dec 2010 at 15.8%. Their 90 days fall in January to March, the qui
 - Customers whose first order was under £167 come back at 30%, against 49.5% for orders over £450. A trade or bulk offer in the first month is aimed at the group with the most room to grow.
 - Only 25% of returning customers are back by day 30, so a reminder around day 20 to 30 has room to bring some forward.
 
+## Why use window functions here instead of GROUP BY?
+
+GROUP BY gives one row per group, so I lose the individual orders. A window function keeps every row and adds the group figure next to it. `LEAD()` gives each customer's next purchase date on the same row as the first one, which makes days to return a simple subtraction. Doing that with GROUP BY needs a self-join.
+
+## How did you deal with recent cohorts having less time?
+
+A cohort only gets a 90-day number once every customer in it has had 90 full days before the data ends. The data ends on 9 Dec 2011, so Aug 2011 is the last cohort with a 90-day figure, Sep 2011 the last with 60 and Oct 2011 the last with 30. In the monthly grid, months that hadn't happened yet are blank, not 0%.
+
+## What would you add with more data?
+
+Product data, to check whether summer customers' second orders are Christmas stock. A third year, so each calendar month appears three times instead of two. And marketing data, to see whether any of the seasonal pattern comes from campaigns rather than buying habits.
+
 ## Common traps I avoided
 
 - Cohort date vs transaction date: each customer has one cohort, their first purchase month. Later orders are measured from it.

@@ -15,22 +15,46 @@
 
 -- name: data_quality
 -- How many lines each rule removes. Rules are checked in order, so each line is counted once.
-SELECT  CASE
-            WHEN customer_id IS NULL                       THEN '1 no customer id'
-            WHEN invoice LIKE 'C%'                         THEN '2 cancellation'
-            WHEN quantity <= 0                             THEN '3 quantity <= 0'
-            WHEN price <= 0                                THEN '4 price <= 0'
-            WHEN stock_code IN ('POST', 'DOT', 'M', 'm', 'C2', 'D', 'S', 'B', 'BANK CHARGES',
-                                'AMAZONFEE', 'PADS', 'CRUK')
-              OR stock_code LIKE 'ADJUST%' OR stock_code LIKE 'TEST%'
-              OR stock_code LIKE 'gift%'                   THEN '5 non-product code'
-            ELSE                                                '6 kept'
-        END                                                AS rule,
-        COUNT(*)                                           AS lines,
-        ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 1) AS pct_of_lines
-FROM    raw_transactions
-GROUP BY 1
-ORDER BY 1;
+-- Every rule is listed, even one that removes nothing.
+WITH rules(rule) AS (
+    VALUES ('1 no customer id'), ('2 cancellation'), ('3 quantity <= 0'), ('4 price <= 0'),
+           ('5 non-product code'), ('6 duplicate line'), ('7 kept')
+), tagged AS (
+    -- first rule each line breaks, or 'pass'
+    SELECT  CASE
+                WHEN customer_id IS NULL                       THEN '1 no customer id'
+                WHEN invoice LIKE 'C%'                         THEN '2 cancellation'
+                WHEN quantity <= 0                             THEN '3 quantity <= 0'
+                WHEN price <= 0                                THEN '4 price <= 0'
+                WHEN stock_code IN ('POST', 'DOT', 'M', 'm', 'C2', 'D', 'S', 'B', 'BANK CHARGES',
+                                    'AMAZONFEE', 'PADS', 'CRUK')
+                  OR stock_code LIKE 'ADJUST%' OR stock_code LIKE 'TEST%'
+                  OR stock_code LIKE 'gift%'                   THEN '5 non-product code'
+                ELSE                                                'pass'
+            END AS rule,
+            invoice, stock_code, description, quantity, price, customer_id, invoice_date
+    FROM    raw_transactions
+), passed AS (
+    -- same duplicate check as purchase_lines below: second and later copies are duplicates
+    SELECT  CASE WHEN ROW_NUMBER() OVER (PARTITION BY invoice, stock_code, description, quantity,
+                                                      price, customer_id, invoice_date
+                                         ORDER BY invoice) = 1
+                 THEN '7 kept' ELSE '6 duplicate line' END AS rule
+    FROM    tagged
+    WHERE   rule = 'pass'
+), counted AS (
+    SELECT rule, COUNT(*) AS lines
+    FROM  (SELECT rule FROM tagged WHERE rule <> 'pass'
+           UNION ALL
+           SELECT rule FROM passed)
+    GROUP BY rule
+)
+SELECT  r.rule,
+        COALESCE(c.lines, 0)                                             AS lines,
+        ROUND(100.0 * COALESCE(c.lines, 0) / SUM(COALESCE(c.lines, 0)) OVER (), 1) AS pct_of_lines
+FROM    rules r
+LEFT JOIN counted c ON c.rule = r.rule
+ORDER BY r.rule;
 
 
 -- name: purchase_lines
@@ -86,7 +110,7 @@ CREATE INDEX ix_invoices_customer ON invoices(customer_id, order_date);
 
 
 -- name: clean_summary
--- clean_lines is lower than the "kept" count in data_quality by the number of duplicate lines removed.
+-- clean_lines should equal the "7 kept" count in data_quality.
 SELECT  (SELECT COUNT(*) FROM purchase_lines) AS clean_lines,
         COUNT(*)                     AS invoices,
         COUNT(DISTINCT customer_id)  AS customers,
